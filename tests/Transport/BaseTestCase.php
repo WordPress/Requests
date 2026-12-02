@@ -994,6 +994,32 @@ abstract class BaseTestCase extends TestCase {
 		$this->assertEmpty($result['args']);
 	}
 
+	/**
+	 * Following a redirect in a batch must not stall the other transfers of the batch,
+	 * which could then time out although their server answered in time.
+	 */
+	public function testMultipleRedirectDoesNotStallOtherRequests() {
+		$requests  = [
+			'redirect' => [
+				'url' => $this->httpbin('/redirect-to?url=' . rawurlencode($this->httpbin('/delay/3'))),
+			],
+			'fast'     => [
+				'url'     => $this->httpbin('/delay/1'),
+				'options' => [
+					'timeout' => 2,
+				],
+			],
+		];
+		$responses = Requests::request_multiple($requests, $this->getOptions(['timeout' => 10]));
+
+		$this->assertInstanceOf(Response::class, $responses['fast'], 'The request that answers within its timeout should succeed.');
+		$this->assertSame(200, $responses['fast']->status_code);
+
+		$this->assertInstanceOf(Response::class, $responses['redirect'], 'The redirected request should succeed.');
+		$this->assertSame(200, $responses['redirect']->status_code);
+		$this->assertSame(1, $responses['redirect']->redirects);
+	}
+
 	public function testMultipleWithDifferingMethods() {
 		$requests  = [
 			'get' => [
