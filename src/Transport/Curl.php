@@ -336,6 +336,17 @@ final class Curl implements Transport {
 
 				++$completed;
 			}
+
+			if ($active > 0 && $completed < $subrequestcount) {
+				// Wait for activity on any of the transfers instead of polling in a busy loop.
+				if (curl_multi_select($multihandle, 1.0) === -1) {
+					/*
+					 * Older PHP versions return -1 straight away when cURL has no file descriptors
+					 * to wait on yet, see https://bugs.php.net/76480. Sleep briefly instead of spinning.
+					 */
+					usleep(1000);
+				}
+			}
 		} while ($active || $completed < $subrequestcount);
 
 		$request['options']['hooks']->dispatch('curl.after_multi_exec', [&$multihandle]);
