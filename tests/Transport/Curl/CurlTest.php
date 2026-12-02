@@ -4,6 +4,7 @@ namespace WpOrg\Requests\Tests\Transport\Curl;
 
 use WpOrg\Requests\Exception;
 use WpOrg\Requests\Requests;
+use WpOrg\Requests\Response;
 use WpOrg\Requests\Tests\Transport\BaseTestCase;
 use WpOrg\Requests\Transport\Curl;
 
@@ -136,5 +137,93 @@ final class CurlTest extends BaseTestCase {
 		$result = json_decode($request->body, true);
 
 		$this->assertFalse(isset($result['headers']['Expect']));
+	}
+
+	/**
+	 * Waiting for the transfers of a batch must not keep a CPU core busy.
+	 *
+	 * @dataProvider dataMultipleDoesNotBusyWait
+	 *
+	 * @param array $urls        URLs to request, keyed by request ID. Paths are requested from the test server.
+	 * @param array $expected    Expected result per request ID: a status code, or `false` for a failed request.
+	 */
+	public function testMultipleDoesNotBusyWait($urls, $expected) {
+		if (!function_exists('getrusage')) {
+			$this->markTestSkipped('getrusage() is not available.');
+		}
+
+		$requests = [];
+		foreach ($urls as $id => $url) {
+			$requests[$id] = [
+				'url' => $url[0] === '/' ? $this->httpbin($url) : $url,
+			];
+		}
+
+		$start_usage = getrusage();
+		$start_time  = microtime(true);
+		$responses   = Requests::request_multiple($requests, $this->getOptions(['timeout' => 10]));
+		$wall_time   = microtime(true) - $start_time;
+		$cpu_time    = $this->getCpuTime(getrusage()) - $this->getCpuTime($start_usage);
+
+		foreach ($expected as $id => $status_code) {
+			if ($status_code === false) {
+				$this->assertInstanceOf(Exception::class, $responses[$id], "Request {$id} should fail.");
+			} else {
+				$this->assertInstanceOf(Response::class, $responses[$id], "Request {$id} should succeed.");
+				$this->assertSame($status_code, $responses[$id]->status_code, "Unexpected status code for request {$id}.");
+			}
+		}
+
+		/*
+		 * A busy loop uses about as much CPU time as the batch takes, waiting for activity
+		 * uses next to none, so half of the wall time clearly separates the two.
+		 */
+		$this->assertLessThan(
+			$wall_time / 2,
+			$cpu_time,
+			sprintf('The batch used %.2f s of CPU time in %.2f s.', $cpu_time, $wall_time)
+		);
+	}
+
+	/**
+	 * Data provider.
+	 *
+	 * @return array
+	 */
+	public static function dataMultipleDoesNotBusyWait() {
+		return [
+			'slow requests' => [
+				'urls'     => [
+					'first'  => '/delay/1',
+					'second' => '/delay/1',
+				],
+				'expected' => [
+					'first'  => 200,
+					'second' => 200,
+				],
+			],
+			// The connection to port 1 is refused immediately, the other transfer is still active.
+			'refused connection next to slow request' => [
+				'urls'     => [
+					'refused' => 'http://127.0.0.1:1/',
+					'slow'    => '/delay/2',
+				],
+				'expected' => [
+					'refused' => false,
+					'slow'    => 200,
+				],
+			],
+		];
+	}
+
+	/**
+	 * Get the CPU time used by the process.
+	 *
+	 * @param array $usage Resource usage, as returned by getrusage().
+	 * @return float CPU time in seconds.
+	 */
+	private function getCpuTime($usage) {
+		return $usage['ru_utime.tv_sec'] + $usage['ru_utime.tv_usec'] / 1e6
+			+ $usage['ru_stime.tv_sec'] + $usage['ru_stime.tv_usec'] / 1e6;
 	}
 }
