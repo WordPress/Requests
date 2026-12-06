@@ -23,4 +23,4 @@ jobs:
       contents: write      # Needed to push commits to a branch in the repo.
       pull-requests: write # Needed to create a PR.
 
-    uses: ./.github/workflows/reusable-update-cacert.yml
+    uses: $/.github/workflows/reusable-update-cacert.yml
