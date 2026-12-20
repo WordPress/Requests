@@ -1,0 +1,11 @@
+# Actionlint configuration.
+#
+# https://github.com/rhysd/actionlint/blob/main/docs/config.md
+
+paths:
+  # actionlint does not yet recognize GitHub's self-repository action syntax.
+  # This rule can be removed once Actionlint has been updated.
+  # Ref: https://github.com/rhysd/actionlint/issues/711
+  .github/workflows/update-cacert*.yml:
+    ignore:
+      - 'reusable workflow call "\$/\.github/workflows/reusable-update-cacert\.yml" at "uses" is not following the format'
