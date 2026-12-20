@@ -26,10 +26,10 @@ jobs:
     strategy:
       matrix:
         # Lint against the high/low versions of each PHP major + nightly.
-        php: ['5.6', '7.0', '7.4', '8.0', '8.5', '8.6']
+        php: ['5.6', '7.0', '7.4', '8.0', '8.6', 'nightly']
 
     name: "Lint: PHP ${{ matrix.php }}"
-    continue-on-error: ${{ matrix.php == '8.6' }}
+    continue-on-error: ${{ matrix.php == 'nightly' }}
 
     steps:
       - name: Checkout code
@@ -53,14 +53,14 @@ jobs:
         uses: "ramsey/composer-install@65e4f84970763564f46a70b8a54b90d033b3bdda" # 4.0.0
         with:
           # For PHP "nightly", we need to install with ignore platform reqs as not all dependencies may allow it yet.
-          composer-options: ${{ matrix.php == '8.6' && '--ignore-platform-req=php+' || '' }}
+          composer-options: ${{ matrix.php == 'nightly' && '--ignore-platform-req=php+' || '' }}
           # Bust the cache at least once a month - output format: YYYY-MM.
           custom-cache-suffix: $(date -u "+%Y-%m")
 
       - name: Lint against parse errors
-        if: ${{ matrix.php >= '7.2' }}
+        if: ${{ matrix.php >= '7.2' && matrix.php != 'nightly' }}
         run: composer lint -- --checkstyle | cs2pr
 
       - name: Lint against parse errors
-        if: ${{ matrix.php < '7.2' }}
+        if: ${{ matrix.php < '7.2' && matrix.php != 'nightly' }}
         run: composer lint -- --exclude build --checkstyle | cs2pr
