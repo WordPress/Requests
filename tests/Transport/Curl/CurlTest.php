@@ -142,10 +142,14 @@ final class CurlTest extends BaseTestCase {
 	/**
 	 * Waiting for the transfers of a batch must not keep a CPU core busy.
 	 *
+	 * @covers \WpOrg\Requests\Transport\Curl::request_multiple
+	 *
 	 * @dataProvider dataMultipleDoesNotBusyWait
 	 *
-	 * @param array $urls        URLs to request, keyed by request ID. Paths are requested from the test server.
-	 * @param array $expected    Expected result per request ID: a status code, or `false` for a failed request.
+	 * @param array $urls     URLs to request, keyed by request ID. Paths are requested from the test server.
+	 * @param array $expected Expected result per request ID: a status code, or `false` for a failed request.
+	 *
+	 * @return void
 	 */
 	public function testMultipleDoesNotBusyWait($urls, $expected) {
 		if (!function_exists('getrusage')) {
@@ -159,13 +163,15 @@ final class CurlTest extends BaseTestCase {
 			];
 		}
 
-		$start_usage = getrusage();
 		$start_time  = microtime(true);
+		$start_usage = getrusage();
 		$responses   = Requests::request_multiple($requests, $this->getOptions(['timeout' => 10]));
+		$end_usage   = getrusage();
 		$wall_time   = microtime(true) - $start_time;
-		$cpu_time    = $this->getCpuTime(getrusage()) - $this->getCpuTime($start_usage);
+		$cpu_time    = $this->getCpuTime($end_usage) - $this->getCpuTime($start_usage);
 
 		foreach ($expected as $id => $status_code) {
+			$this->assertArrayHasKey($id, $responses, "Response for request {$id} is missing.");
 			if ($status_code === false) {
 				$this->assertInstanceOf(Exception::class, $responses[$id], "Request {$id} should fail.");
 			} else {
