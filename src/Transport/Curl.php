@@ -298,19 +298,43 @@ final class Curl implements Transport {
 			} while ($status === CURLM_CALL_MULTI_PERFORM);
 
 			if ($status !== CURLM_OK) {
-				// The transfers cannot progress anymore, so stop instead of looping forever.
-				$exception = new CurlException(
-					curl_multi_strerror($status),
-					CurlException::MULTI,
-					$multihandle,
-					$status
-				);
+				/*
+				 * The transfers cannot progress anymore, so stop instead of looping forever.
+				 * On PHP < 8.0, curl_multi_exec() returns false for an invalid handle, which
+				 * curl_multi_strerror() would otherwise coerce to 0 (CURLM_OK / "No error").
+				 */
+				$error_code = is_int($status) ? $status : CURLM_BAD_HANDLE;
+				$reason     = curl_multi_strerror($error_code);
 
 				foreach ($subhandles as $key => $subhandle) {
-					if (!isset($responses[$key]) && !isset($redirected[$key])) {
-						$responses[$key] = $exception;
-						$requests[$key]['options']['hooks']->dispatch('transport.internal.parse_error', [&$responses[$key], $requests[$key]]);
-						$requests[$key]['options']['hooks']->dispatch('multiple.request.complete', [&$responses[$key], $key]);
+					if (array_key_exists($key, $responses) || array_key_exists($key, $redirected)) {
+						continue;
+					}
+
+					$request_options = $requests[$key]['options'];
+					$responses[$key] = new CurlException(
+						$reason,
+						CurlException::MULTI,
+						$multihandle,
+						$error_code
+					);
+					$request_options['hooks']->dispatch('transport.internal.parse_error', [&$responses[$key], $requests[$key]]);
+
+					if (is_object($multihandle) || (is_resource($multihandle) && is_resource($subhandle))) {
+						curl_multi_remove_handle($multihandle, $subhandle);
+					}
+
+					if (is_resource($subhandle)) {
+						// phpcs:ignore PHPCompatibility.FunctionUse.RemovedFunctions.curl_closeDeprecated,Generic.PHP.DeprecatedFunctions.Deprecated
+						curl_close($subhandle);
+					}
+
+					if (is_resource($subrequests[$key]->stream_handle)) {
+						fclose($subrequests[$key]->stream_handle);
+					}
+
+					if (!is_string($responses[$key])) {
+						$request_options['hooks']->dispatch('multiple.request.complete', [&$responses[$key], $key]);
 					}
 				}
 
@@ -342,7 +366,7 @@ final class Curl implements Transport {
 					$responses[$key] = $exception;
 					$options['hooks']->dispatch('transport.internal.parse_error', [&$responses[$key], $requests[$key]]);
 				} else {
-					$responses[$key] = $subrequests[$key]->process_response($subrequests[$key]->response_data, $options);
+					$response = $subrequests[$key]->process_response($subrequests[$key]->response_data, $options);
 
 					if ($this->will_follow_redirect($subrequests[$key]->info, $options)) {
 						/*
@@ -350,9 +374,9 @@ final class Curl implements Transport {
 						 * would stall the other transfers, which can then time out, so do it once
 						 * they have all finished.
 						 */
-						$redirected[$key] = $responses[$key];
-						unset($responses[$key]);
+						$redirected[$key] = $response;
 					} else {
+						$responses[$key] = $response;
 						$options['hooks']->dispatch('transport.internal.parse_response', [&$responses[$key], $requests[$key]]);
 					}
 				}
@@ -363,7 +387,7 @@ final class Curl implements Transport {
 					curl_close($done['handle']);
 				}
 
-				if (isset($responses[$key]) && !is_string($responses[$key])) {
+				if (array_key_exists($key, $responses) && !is_string($responses[$key])) {
 					$options['hooks']->dispatch('multiple.request.complete', [&$responses[$key], $key]);
 				}
 
@@ -372,12 +396,12 @@ final class Curl implements Transport {
 		} while ($active || $completed < $subrequestcount);
 
 		foreach ($redirected as $key => $response) {
-			$options         = $requests[$key]['options'];
+			$request_options = $requests[$key]['options'];
 			$responses[$key] = $response;
-			$options['hooks']->dispatch('transport.internal.parse_response', [&$responses[$key], $requests[$key]]);
+			$request_options['hooks']->dispatch('transport.internal.parse_response', [&$responses[$key], $requests[$key]]);
 
 			if (!is_string($responses[$key])) {
-				$options['hooks']->dispatch('multiple.request.complete', [&$responses[$key], $key]);
+				$request_options['hooks']->dispatch('multiple.request.complete', [&$responses[$key], $key]);
 			}
 		}
 
@@ -389,17 +413,27 @@ final class Curl implements Transport {
 	}
 
 	/**
-	 * Determine whether a finished transfer is a redirect that will be followed.
+	 * Determine whether a finished transfer is a redirect that may be followed.
 	 *
-	 * This mirrors the conditions under which {@see \WpOrg\Requests\Requests::parse_response()}
-	 * follows a redirect, using the information cURL collected about the transfer.
+	 * This mirrors the option and status code checks in {@see \WpOrg\Requests\Requests::parse_response()}
+	 * and {@see \WpOrg\Requests\Response::is_redirect()}, using the information cURL collected about the
+	 * transfer. The `Location` header is not checked here because headers have not been parsed yet; a 3xx
+	 * response without one is simply parsed after the remaining transfers finish.
 	 *
 	 * @param array|null $info    Transfer information, as returned by curl_getinfo().
 	 * @param array      $options Request options.
 	 * @return bool
 	 */
 	private function will_follow_redirect($info, $options) {
-		if (!is_array($info) || empty($options['follow_redirects']) || $options['blocking'] === false) {
+		if (!is_array($info)
+			|| !isset($options['follow_redirects'])
+			|| $options['follow_redirects'] !== true
+			|| empty($options['blocking'])
+		) {
+			return false;
+		}
+
+		if (isset($options['redirected'], $options['redirects']) && $options['redirected'] >= $options['redirects']) {
 			return false;
 		}
 

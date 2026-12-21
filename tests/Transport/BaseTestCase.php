@@ -999,7 +999,7 @@ abstract class BaseTestCase extends TestCase {
 	 * which could then time out although their server answered in time.
 	 */
 	public function testMultipleRedirectDoesNotStallOtherRequests() {
-		$requests  = [
+		$requests        = [
 			'redirect' => [
 				'url' => $this->httpbin('/redirect-to?url=' . rawurlencode($this->httpbin('/delay/3'))),
 			],
@@ -1010,7 +1010,14 @@ abstract class BaseTestCase extends TestCase {
 				],
 			],
 		];
-		$responses = Requests::request_multiple($requests, $this->getOptions(['timeout' => 10]));
+		$this->completed = [];
+		$options         = $this->getOptions(
+			[
+				'timeout'  => 10,
+				'complete' => [$this, 'completeCallback'],
+			]
+		);
+		$responses       = Requests::request_multiple($requests, $options);
 
 		$this->assertInstanceOf(Response::class, $responses['fast'], 'The request that answers within its timeout should succeed.');
 		$this->assertSame(200, $responses['fast']->status_code);
@@ -1018,6 +1025,97 @@ abstract class BaseTestCase extends TestCase {
 		$this->assertInstanceOf(Response::class, $responses['redirect'], 'The redirected request should succeed.');
 		$this->assertSame(200, $responses['redirect']->status_code);
 		$this->assertSame(1, $responses['redirect']->redirects);
+
+		$this->assertSame($this->completed, $responses);
+	}
+
+	/**
+	 * Redirect responses that must not be followed are returned or fail as expected in a batch.
+	 */
+	public function testMultipleWithUnfollowedRedirects() {
+		$redirect_url = $this->httpbin('/redirect-to?url=' . rawurlencode($this->httpbin('/get')));
+		$requests     = [
+			'disabled'     => [
+				'url'     => $redirect_url,
+				'options' => [
+					'follow_redirects' => false,
+				],
+			],
+			'non_bool'     => [
+				'url'     => $redirect_url,
+				'options' => [
+					'follow_redirects' => 1,
+				],
+			],
+			'limit_zero'   => [
+				'url'     => $redirect_url,
+				'options' => [
+					'redirects' => 0,
+				],
+			],
+			'non_blocking' => [
+				'url'     => $redirect_url,
+				'options' => [
+					'blocking' => false,
+				],
+			],
+			'not_modified' => [
+				'url' => $this->httpbin('/status/304'),
+			],
+		];
+
+		$this->completed = [];
+		$options         = $this->getOptions(['complete' => [$this, 'completeCallback']]);
+		$responses       = Requests::request_multiple($requests, $options);
+
+		$this->assertInstanceOf(Response::class, $responses['disabled']);
+		$this->assertSame(302, $responses['disabled']->status_code);
+
+		$this->assertInstanceOf(Response::class, $responses['non_bool']);
+		$this->assertSame(302, $responses['non_bool']->status_code);
+
+		$this->assertInstanceOf(Exception::class, $responses['limit_zero']);
+		$this->assertSame('toomanyredirects', $responses['limit_zero']->getType());
+
+		$this->assertInstanceOf(Response::class, $responses['non_blocking']);
+		$this->assertFalse($responses['non_blocking']->status_code);
+
+		$this->assertInstanceOf(Response::class, $responses['not_modified']);
+		$this->assertSame(304, $responses['not_modified']->status_code);
+
+		$this->assertSame($this->completed, $responses);
+	}
+
+	/**
+	 * The complete callback must still run when a parse hook sets the response to null.
+	 */
+	public function testMultipleCompleteCallbackFiresForNullResponse() {
+		$hooks = new Hooks();
+		$hooks->register(
+			'transport.internal.parse_response',
+			static function (&$response) {
+				$response = null;
+			},
+			10
+		);
+
+		$requests        = [
+			'get' => [
+				'url' => $this->httpbin('/get'),
+			],
+		];
+		$this->completed = [];
+		$options         = $this->getOptions(
+			[
+				'hooks'    => $hooks,
+				'complete' => [$this, 'completeCallback'],
+			]
+		);
+		$responses       = Requests::request_multiple($requests, $options);
+
+		$this->assertArrayHasKey('get', $responses);
+		$this->assertNull($responses['get']);
+		$this->assertSame($this->completed, $responses);
 	}
 
 	public function testMultipleWithDifferingMethods() {
