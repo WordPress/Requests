@@ -336,6 +336,23 @@ final class Curl implements Transport {
 
 				++$completed;
 			}
+
+			if ($status === CURLM_OK && $active > 0 && empty($to_process)) {
+				/*
+				 * Wait for activity on any of the transfers instead of polling in a busy loop.
+				 * Skip waiting when a transfer just finished so curl_multi_exec() immediately
+				 * starts any queued transfer and checks timeouts after hooks have run.
+				 */
+				if (curl_multi_select($multihandle, 1.0) <= 0) {
+					/*
+					 * curl_multi_select() can return straight away when cURL has no file descriptors
+					 * to wait on yet: -1 on older PHP/libcurl versions (and on error), or 0 on newer
+					 * PHP versions backed by curl_multi_wait() (see https://bugs.php.net/76480 and
+					 * https://bugs.php.net/77030). Sleep briefly instead of spinning.
+					 */
+					usleep(1000);
+				}
+			}
 		} while ($active || $completed < $subrequestcount);
 
 		$request['options']['hooks']->dispatch('curl.after_multi_exec', [&$multihandle]);
