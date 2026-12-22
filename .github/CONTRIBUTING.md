@@ -77,7 +77,7 @@ This project uses [PHP_CodeSniffer][] to detect coding standard violations and a
 PRs should include unit tests for all changes.
 
 Tests for this library are written using [PHPUnit][] in combination with the [PHPUnit Polyfills][].
-This means that tests can be written for the latest version of PHPUnit (9.x at the time of writing) and still be run on all PHPUnit versions needed to test all supported PHP versions (PHPUnit 5.x - 9.x).
+This means that tests can be written for the latest version of PHPUnit (10.x at the time of writing) and still be run on all PHPUnit versions needed to test all supported PHP versions (PHPUnit 5.x - 10.x).
 
 Tests are organized as follows:
 * Each class in the `src` directory has a corresponding subdirectory in the `tests` directory.
@@ -91,7 +91,7 @@ If at all possible, features **must** be unit tested.
 All tests should have `@covers` tags pointing to the specific code which is being tested.
 Code coverage is monitored for every PR and for the code base as a whole using [CodeCov][].
 
-[PHPUnit]: https://docs.phpunit.de/en/9.6/
+[PHPUnit]: https://docs.phpunit.de/en/10.5/
 [PHPUnit Polyfills]: https://github.com/Yoast/PHPUnit-Polyfills/
 [CodeCov]: https://app.codecov.io/gh/WordPress/Requests/branch/develop
 
