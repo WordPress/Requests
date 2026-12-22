@@ -77,7 +77,7 @@ This project uses [PHP_CodeSniffer][] to detect coding standard violations and a
 PRs should include unit tests for all changes.
 
 Tests for this library are written using [PHPUnit][] in combination with the [PHPUnit Polyfills][].
-This means that tests can be written for the latest version of PHPUnit (10.x at the time of writing) and still be run on all PHPUnit versions needed to test all supported PHP versions (PHPUnit 5.x - 10.x).
+This means that tests can be written for the most recent version of PHPUnit supported in the Requests project (10.x at the time of writing) and still be run on all PHPUnit versions needed to test all supported PHP versions (PHPUnit 5.x - 10.x).
 
 Tests are organized as follows:
 * Each class in the `src` directory has a corresponding subdirectory in the `tests` directory.
