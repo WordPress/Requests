@@ -91,7 +91,7 @@ If at all possible, features **must** be unit tested.
 All tests should have `@covers` tags pointing to the specific code which is being tested.
 Code coverage is monitored for every PR and for the code base as a whole using [CodeCov][].
 
-[PHPUnit]: https://docs.phpunit.de/
+[PHPUnit]: https://docs.phpunit.de/en/9.6/
 [PHPUnit Polyfills]: https://github.com/Yoast/PHPUnit-Polyfills/
 [CodeCov]: https://app.codecov.io/gh/WordPress/Requests/branch/develop
 
